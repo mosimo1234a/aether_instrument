@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Gemini Orb Synth</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap');
+        
+        body {
+            background-color: #F2F4F6;
+            font-family: 'Inter', sans-serif;
+            touch-action: none;
+            -webkit-user-select: none;
+            overflow: hidden;
+        }
+
+        /* 제미나이 스타일 그라데이션 점 */
+        #orb {
+            position: absolute;
+            width: 60px; height: 60px;
+            border-radius: 50%;
+            background: linear-gradient(135deg, #4285F4, #9B72CB, #D96570);
+            filter: blur(8px);
+            box-shadow: 0 0 30px rgba(66, 133, 244, 0.5);
+            pointer-events: none;
+            z-index: 50;
+            display: none;
+            transition: transform 0.1s ease-out;
+        }
+
+        /* 은은한 배경 격자 */
+        .grid-line {
+            position: absolute;
+            background-color: rgba(0, 0, 0, 0.03);
+        }
+
+        .gemini-text {
+            background: linear-gradient(135deg, #4285F4, #9B72CB);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+    </style>
+</head>
+<body class="w-screen h-screen">
+
+    <div id="orb"></div>
+
+    <div class="relative z-10 p-8 h-full flex flex-col justify-between pointer-events-none">
+        <header>
+            <h1 class="text-3xl font-bold tracking-tight gemini-text">Aether Orb</h1>
+            <p class="text-slate-400 text-sm font-medium mt-1">Swipe to play melody</p>
+        </header>
+
+        <div id="display" class="bg-white/60 backdrop-blur-md rounded-3xl p-8 shadow-sm border border-white">
+            <p class="text-[10px] text-slate-400 uppercase tracking-[0.2em] mb-2 font-bold">Current Tone</p>
+            <div id="statusNote" class="text-4xl font-bold text-slate-800 transition-all">Ready</div>
+        </div>
+    </div>
+
+    <div id="bg-guides" class="absolute inset-0 z-0"></div>
+
+    <script>
+        const notes = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
+        const octaves = [5, 4, 3];
+        const freqs = {
+            3: [130.81, 146.83, 164.81, 174.61, 196.00, 220.00, 246.94],
+            4: [261.63, 293.66, 329.63, 349.23, 392.00, 440.00, 493.88],
+            5: [523.25, 587.33, 659.25, 698.46, 783.99, 880.00, 987.77]
+        };
+
+        // 배경 가이드라인 생성
+        const bg = document.getElementById('bg-guides');
+        for(let i=1; i<7; i++) { // 세로선
+            const l = document.createElement('div');
+            l.className = 'grid-line w-[1px] h-full';
+            l.style.left = (i * 100 / 7) + '%';
+            bg.appendChild(l);
+        }
+        for(let i=1; i<3; i++) { // 가로선
+            const l = document.createElement('div');
+            l.className = 'grid-line h-[1px] w-full';
+            l.style.top = (i * 100 / 3) + '%';
+            bg.appendChild(l);
+        }
+
+        let audioCtx, osc, gain, filter;
+        const orb = document.getElementById('orb');
+        const statusNote = document.getElementById('statusNote');
+
+        function initAudio() {
+            audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            osc = audioCtx.createOscillator();
+            gain = audioCtx.createGain();
+            filter = audioCtx.createBiquadFilter();
+
+            osc.type = 'sine';
+            filter.type = 'lowpass';
+            
+            gain.gain.setValueAtTime(0, audioCtx.currentTime);
+            osc.connect(filter); filter.connect(gain); gain.connect(audioCtx.destination);
+            osc.start();
+        }
+
+        function handleMove(e) {
+            if (!audioCtx) initAudio();
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+
+            const t = e.touches ? e.touches[0] : e;
+            const x = t.clientX;
+            const y = t.clientY;
+
+            // Orb 위치 및 표시
+            orb.style.display = 'block';
+            orb.style.left = (x - 30) + 'px';
+            orb.style.top = (y - 30) + 'px';
+
+            // 음정 계산
+            const col = Math.floor((x / window.innerWidth) * 7);
+            const row = Math.floor((y / window.innerHeight) * 3);
+            const octave = octaves[Math.min(row, 2)];
+            const noteIdx = Math.min(col, 6);
+            const freq = freqs[octave][noteIdx];
+
+            // 사운드 적용
+            osc.frequency.setTargetAtTime(freq, audioCtx.currentTime, 0.05);
+            gain.gain.setTargetAtTime(0.4, audioCtx.currentTime, 0.05);
+            filter.frequency.setTargetAtTime(2000 - (y/2), audioCtx.currentTime, 0.05);
+
+            statusNote.innerText = `${notes[noteIdx]}${octave}`;
+            statusNote.style.transform = "scale(1.1)";
+        }
+
+        function handleEnd() {
+            if (gain) gain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.1);
+            orb.style.display = 'none';
+            statusNote.innerText = "Ready";
+            statusNote.style.transform = "scale(1)";
+        }
+
+        window.addEventListener('touchstart', (e) => { e.preventDefault(); handleMove(e); }, {passive: false});
+        window.addEventListener('touchmove', (e) => { e.preventDefault(); handleMove(e); }, {passive: false});
+        window.addEventListener('touchend', handleEnd);
+        window.addEventListener('mousedown', (e) => { handleMove(e); });
+        window.addEventListener('mousemove', (e) => { if(e.buttons) handleMove(e); });
+        window.addEventListener('mouseup', handleEnd);
+    </script>
+</body>
+</html>
